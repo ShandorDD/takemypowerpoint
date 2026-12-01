@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SVG Tracer — convert images to vector</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #14161a; color: #d7dae0; font: 16px/1.5 system-ui, sans-serif; }
+  .wrap { max-width: 680px; margin: 0 auto; padding: 20px 16px 48px; }
+  h1 { font-size: 1.35em; margin: 0.2em 0 0.1em; }
+  .sub { color: #8b93a1; font-size: 0.9em; margin-bottom: 1.4em; }
+  .sub a { color: #9fd0ff; }
+  #drop {
+    border: 2px dashed #3a4150; border-radius: 12px; padding: 34px 16px;
+    text-align: center; cursor: pointer; transition: border-color .15s, background .15s;
+  }
+  #drop.hover { border-color: #9fd0ff; background: #1a2332; }
+  #drop.has { border-style: solid; border-color: #2a6da8; padding: 10px; }
+  #drop img { max-width: 100%; max-height: 240px; border-radius: 8px; }
+  #drop .hint { color: #8b93a1; font-size: 0.9em; }
+  button {
+    margin-top: 14px; width: 100%; padding: 13px; font-size: 1em; font-weight: 600;
+    background: #2a6da8; color: #fff; border: 0; border-radius: 8px; cursor: pointer;
+  }
+  button:disabled { background: #333a47; cursor: not-allowed; }
+  #status { margin-top: 12px; font-size: 0.88em; color: #9fd0ff; min-height: 1.4em; }
+  #status.err { color: #ff9b8a; white-space: pre-wrap; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+  figure { margin: 0; }
+  figure img { width: 100%; height: auto; display: block; border-radius: 6px; border: 1px solid #2a2f38; background: #222; }
+  figcaption { font-size: 0.78em; color: #8b93a1; text-align: center; margin-top: 4px; }
+  #stats { margin-top: 14px; font-size: 0.85em; color: #8b93a1; }
+  .actions { display: flex; gap: 10px; margin-top: 14px; }
+  .actions a, .actions button {
+    flex: 1; margin-top: 0; display: inline-block; text-align: center; text-decoration: none;
+    padding: 11px; border-radius: 8px; font-size: 0.92em; font-weight: 600;
+  }
+  .actions a { background: #1f2937; color: #9fd0ff; border: 1px solid #3a4150; }
+  .hidden { display: none; }
+  footer { margin-top: 2.4em; color: #6b7280; font-size: 0.78em; border-top: 1px solid #2a2f38; padding-top: 12px; }
+  footer a { color: #9fd0ff; }
+  @media (max-width: 480px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>SVG Tracer</h1>
+  <div class="sub">Upload an image — get an editable, infinitely-scalable SVG redraw.
+  Powered by Baidu's <b>Unlimited-SVG</b> model (runs on a free Hugging Face GPU).
+  <a href="https://shandordd.github.io/takemypowerpoint/svg-tracer-test/">See a worked example →</a></div>
+
+  <div id="drop">
+    <img id="preview" class="hidden" alt="selected image">
+    <div class="hint" id="dropHint">📷 Tap to choose an image — or drop one here<br><small>JPG or PNG · flat art vectorizes best</small></div>
+    <input type="file" id="file" accept="image/*" class="hidden">
+  </div>
+
+  <button id="go" disabled>Convert to SVG</button>
+  <div id="status"></div>
+
+  <div id="results" class="hidden">
+    <div class="grid">
+      <figure><img id="origView" alt="original"><figcaption>original</figcaption></figure>
+      <figure><img id="svgView" alt="vector redraw"><figcaption>vector redraw</figcaption></figure>
+    </div>
+    <div id="stats"></div>
+    <div class="actions">
+      <a id="dl" download="traced.svg">⬇ Download SVG</a>
+      <button id="again">Convert another</button>
+    </div>
+  </div>
+
+  <footer>
+    Image is resized to 2048px and sent to the <a href="https://huggingface.co/spaces/akhaliq/Unlimited-SVG-ZeroGPU">Unlimited-SVG studio</a> on Hugging Face — your browser talks to it directly.
+    Free daily GPU quota per network applies. Page built by aiFrado.
+  </footer>
+</div>
+
+<script>
+"use strict";
+const SPACE = "https://akhaliq-unlimited-svg-zerogpu.hf.space";
+const drop = document.getElementById("drop");
+const fileInput = document.getElementById("file");
+const preview = document.getElementById("preview");
+const dropHint = document.getElementById("dropHint");
+const go = document.getElementById("go");
+const statusEl = document.getElementById("status");
+const results = document.getElementById("results");
+const origView = document.getElementById("origView");
+const svgView = document.getElementById("svgView");
+const statsEl = document.getElementById("stats");
+const dl = document.getElementById("dl");
+
+let origDataUrl = null, jpegBlob = null;
+let running = false, renderTimer = null;
+
+function setStatus(text, err) {
+  statusEl.textContent = text;
+  statusEl.className = err ? "err" : "";
+}
+drop.addEventListener("click", () => fileInput.click());
+drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("hover"); });
+drop.addEventListener("dragleave", () => drop.classList.remove("hover"));
+drop.addEventListener("drop", e => {
+  e.preventDefault(); drop.classList.remove("hover");
+  if (e.dataTransfer.files[0]) accept(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener("change", () => {
+  if (fileInput.files[0]) accept(fileInput.files[0]);
+});
+
+function accept(file) {
+  if (!file.type.startsWith("image/")) { setStatus("That's not an image file.", true); return; }
+  const r = new FileReader();
+  r.onload = () => {
+    origDataUrl = r.result;
+    preview.src = origDataUrl;
+    preview.classList.remove("hidden");
+    dropHint.classList.add("hidden");
+    drop.classList.add("has");
+    go.disabled = false;
+    setStatus("");
+  };
+  r.readAsDataURL(file);
+}
+
+// resize to 2048 longest side, JPEG q0.92 — the resolution the model expects
+async function prepare() {
+  const img = new Image();
+  await new Promise(res => { img.onload = res; img.src = origDataUrl; });
+  const scale = Math.min(1, 2048 / Math.max(img.width, img.height));
+  const w = Math.round(img.width * scale), h = Math.round(img.height * scale);
+  const cv = document.createElement("canvas");
+  cv.width = w; cv.height = h;
+  cv.getContext("2d").drawImage(img, 0, 0, w, h);
+  jpegBlob = await new Promise(res => cv.toBlob(res, "image/jpeg", 0.92));
+  origDataUrl = cv.toDataURL("image/jpeg", 0.85); // smaller preview
+}
+
+async function upload() {
+  const resp = await fetch(SPACE + "/upload", { method: "POST", body: jpegBlob });
+  if (!resp.ok) throw new Error("upload rejected (HTTP " + resp.status + ")");
+  const j = await resp.json();
+  if (!j.path) throw new Error("upload failed — space may be sleeping");
+  return j.path;
+}
+
+function startStream(serverPath, partial) {
+  return new Promise(async (resolve, reject) => {
+    let eventId = null;
+    try {
+      const resp = await fetch(SPACE + "/gradio_api/call/v2/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image_path: serverPath, temperature: 0.0, max_tokens: 8192, partial_svg: partial || "" })
+      });
+      if (!resp.ok) throw new Error("the server rejected the take (HTTP " + resp.status + ")");
+      eventId = (await resp.json()).event_id;
+      if (!eventId) throw new Error("no event id returned");
+    } catch (e) { reject(e); return; }
+
+    const es = new EventSource(SPACE + "/gradio_api/call/v2/generate/" + encodeURIComponent(eventId));
+    let settled = false;
+    const finish = (err, done) => {
+      if (settled) return; settled = true; es.close();
+      err ? reject(err) : resolve(done || null);
+    };
+    es.addEventListener("generating", ev => {
+      let p = null;
+      try { p = JSON.parse(JSON.parse(ev.data)[0]); } catch (e) { return; }
+      if (p.error) { finish(p.error); return; }
+      if (p.done) { finish(null, p); return; }
+      if (p.add) onChunk(p.add, p.tokens);
+    });
+    es.addEventListener("complete", ev => {
+      let p = null;
+      try { p = JSON.parse(ev.data)[0]; if (typeof p === "string") p = JSON.parse(p); } catch (e) {}
+      finish(null, (p && p.done) ? p : { done: true });
+    });
+    es.addEventListener("error", ev => {
+      if (ev.data) { finish((typeof ev.data === "string" ? ev.data : "stream error")); return; }
+      // transport drop — let the caller decide whether to requeue
+      finish("connection dropped mid-stream");
+    });
+  });
+}
+
+let svgText = "", tokenCount = 0, t0 = 0, blobUrl = null;
+
+function onChunk(add, tokens) {
+  svgText += add;
+  if (typeof tokens === "number") tokenCount = tokens;
+  setStatus("drawing… " + tokenCount.toLocaleString() + " tokens · " + Math.round((Date.now() - t0) / 1000) + "s");
+}
+
+function liveRender() {
+  if (blobUrl) URL.revokeObjectURL(blobUrl);
+  let t = svgText;
+  if (!/<svg\b/i.test(t)) return;
+  if (!/<\/svg>\s*$/i.test(t)) t += "</svg>";
+  blobUrl = URL.createObjectURL(new Blob([t], { type: "image/svg+xml" }));
+  svgView.src = blobUrl;
+}
+
+go.addEventListener("click", async () => {
+  if (running) return;
+  running = true;
+  go.disabled = true;
+  svgText = ""; tokenCount = 0; t0 = Date.now();
+  results.classList.remove("hidden");
+  origView.src = origDataUrl;
+  setStatus("preparing image…");
+  try {
+    await prepare();
+    setStatus("uploading…");
+    const path = await upload();
+    renderTimer = setInterval(liveRender, 800);
+    let done = null, takes = 0;
+    while (takes < 3) {
+      takes++;
+      setStatus(takes > 1 ? "continuing… take " + takes : "queued on GPU…");
+      try {
+        svgText = svgText; // keep accumulate
+        done = await startStream(path, svgText);
+      } catch (e) {
+        if (String(e).match(/dropped/) && takes < 3) { continue; }
+        throw e;
+      }
+      if (done && /<\/svg>\s*$/i.test(svgText)) break;
+      if (done && done.done) { // hit token limit without closing
+        if (takes >= 3) break;
+        continue;
+      }
+      if (done) break;
+    }
+    clearInterval(renderTimer); renderTimer = null;
+    liveRender();
+    const secs = Math.round((Date.now() - t0) / 1000);
+    statsEl.textContent = "≈" + tokenCount.toLocaleString() + " tokens · " + takes +
+      " GPU take" + (takes > 1 ? "s" : "") + " · " + secs + "s total · " +
+      (svgText.length / 1024).toFixed(1) + " KB SVG";
+    if (!/<\/svg>\s*$/i.test(svgText)) {
+      setStatus("Reached the token budget before finishing — the partial SVG is kept.", true);
+    } else {
+      setStatus("done ✓");
+    }
+    dl.href = blobUrl;
+  } catch (e) {
+    clearInterval(renderTimer); renderTimer = null;
+    const msg = String(e.message || e);
+    if (/quota/i.test(msg)) {
+      setStatus("Daily GPU quota for this network is used up. Try again tomorrow, switch to cellular data, or open the studio on huggingface.co directly (link in the footer) — logging in there gets a separate quota.", true);
+    } else {
+      setStatus("Couldn't convert: " + msg, true);
+    }
+  }
+  running = false;
+  go.disabled = false;
+});
+
+document.getElementById("again").addEventListener("click", () => {
+  results.classList.add("hidden");
+  preview.classList.add("hidden");
+  dropHint.classList.remove("hidden");
+  drop.classList.remove("has");
+  go.disabled = true;
+  setStatus("");
+});
+</script>
+</body>
+</html>

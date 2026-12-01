@@ -55,7 +55,7 @@
   <h2>Numbers</h2>
   <div class="stats">
     <p><b>SVG size:</b> 9 KB vs 68 KB raster (at equal 1024px render) — vector is smaller</p>
-    <p><b>Output:</b> ~2,400 tokens, 9,575 chars, 46 elements (23× <path>, 11× <g>, 7× <stop>, 3× <linearGradient>, 1× <svg>, 1× <defs>, 1× <clipPath>)</p>
+    <p><b>Output:</b> ~2,400 tokens, 9,575 chars, 46 elements (23× &lt;path&gt;, 11× &lt;g&gt;, 7× &lt;stop&gt;, 3× &lt;linearGradient&gt;, 1× &lt;svg&gt;, 1× &lt;defs&gt;, 1× &lt;clipPath&gt;)</p>
     <p><b>Generation:</b> 87 s greedy decode on Quadro RTX 5000 16GB (Z4, fully local) (bf16 (emulated on Turing sm_75)) — 28 tok/s</p>
     <p><b>Model path:</b> fully local — weights on the Z4, no cloud service touched</p>
   </div>
@@ -64,7 +64,7 @@
   <a class="dl" href="volcano_flat.svg" download>Download the SVG</a>
 
   <footer>
-    Input: volcano_flat_poster.png (tiki poster, flat art). Pipeline: image padded to 2048² →
+    Input: volcano_flat_poster.png (tiki poster, flat art). Pipeline: image padded to 1024² →
     baidu/Unlimited-SVG via transformers (eager attention, greedy) → SVG.
     Built by aiFrado on the Z4. Dec 1, 2026.
   </footer>

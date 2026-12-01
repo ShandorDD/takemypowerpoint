@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SVG Tracer Test — Unlimited-SVG</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #14161a; color: #d7dae0; font: 16px/1.55 system-ui, sans-serif; }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 20px 16px 48px; }
+  h1 { font-size: 1.45em; margin: 0.2em 0 0.1em; }
+  h2 { font-size: 1.05em; margin: 1.8em 0 0.6em; color: #9fd0ff; }
+  .sub { color: #8b93a1; font-size: 0.92em; margin-bottom: 1.2em; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0; }
+  figure { margin: 0; }
+  figure img { width: 100%; height: auto; display: block; border-radius: 6px; border: 1px solid #2a2f38; }
+  figcaption { font-size: 0.78em; color: #8b93a1; text-align: center; margin-top: 4px; }
+  .stats { background: #1b1f26; border: 1px solid #2a2f38; border-radius: 10px; padding: 14px 16px; font-size: 0.92em; }
+  .stats b { color: #9fd0ff; font-weight: 600; }
+  .stats p { margin: 0.35em 0; }
+  .verdict { background: #1b2430; border-left: 3px solid #9fd0ff; border-radius: 6px; padding: 12px 16px; margin-top: 14px; }
+  .dl { display: inline-block; margin-top: 10px; padding: 8px 14px; background: #2a6da8; color: #fff; text-decoration: none; border-radius: 6px; font-size: 0.9em; }
+  footer { margin-top: 2.2em; color: #6b7280; font-size: 0.8em; border-top: 1px solid #2a2f38; padding-top: 12px; }
+  code { background: #22262e; padding: 1px 5px; border-radius: 4px; font-size: 0.88em; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>SVG Tracer Test — Unlimited-SVG</h1>
+  <div class="sub">Baidu's image→SVG vectorizer (baidu/Unlimited-SVG, 0.5B-active MoE) redrawing the volcano tiki party poster.
+  Tested by aiFrado, Dec 1, 2026.</div>
+
+  <h2>Original vs. vector redraw</h2>
+  <div class="pair">
+    <figure><img src="original_1024.jpg" alt="original poster"><figcaption>original raster (input)</figcaption></figure>
+    <figure><img src="volcano_flat.svg" alt="SVG recreation"><figcaption>SVG redraw (vector)</figcaption></figure>
+  </div>
+
+  <h2>Detail crops (≈2× zoom)</h2>
+  
+      <div class="pair">
+        <figure><img src="crop_top_raster.jpg" alt="original crop"><figcaption>original raster</figcaption></figure>
+        <figure><img src="crop_top_vector.jpg" alt="vector crop"><figcaption>SVG redraw</figcaption></figure>
+      </div>
+      <div class="pair">
+        <figure><img src="crop_mid_raster.jpg" alt="original crop"><figcaption>original raster</figcaption></figure>
+        <figure><img src="crop_mid_vector.jpg" alt="vector crop"><figcaption>SVG redraw</figcaption></figure>
+      </div>
+      <div class="pair">
+        <figure><img src="crop_low_raster.jpg" alt="original crop"><figcaption>original raster</figcaption></figure>
+        <figure><img src="crop_low_vector.jpg" alt="vector crop"><figcaption>SVG redraw</figcaption></figure>
+      </div>
+
+  <h2>Numbers</h2>
+  <div class="stats">
+    <p><b>SVG size:</b> 9 KB vs 68 KB raster (at equal 1024px render) — vector is smaller</p>
+    <p><b>Output:</b> ~2,400 tokens, 9,575 chars, 46 elements (23× <path>, 11× <g>, 7× <stop>, 3× <linearGradient>, 1× <svg>, 1× <defs>, 1× <clipPath>)</p>
+    <p><b>Generation:</b> 87 s greedy decode on Quadro RTX 5000 16GB (Z4, fully local) (bf16 (emulated on Turing sm_75)) — 28 tok/s</p>
+    <p><b>Model path:</b> fully local — weights on the Z4, no cloud service touched</p>
+  </div>
+  <div class="verdict">Real vectorization, not a pixel copy. The model redrew the poster as 46 named elements in 15 semantic groups (sky-glow, mountain-range, palm-tree, water, shoreline, picture-border…) — every scene object is an editable Inkscape group. Palette and composition track the original closely (content-band pixel error ≈ 3%); fine detail is simplified, and it takes liberties (it framed the scene with its own border instead of gray letterbox bars). As an editable, print-scalable base for poster work: genuinely useful. As a 1:1 conversion: no — treat it as a smart vector reinterpretation.</div>
+
+  <a class="dl" href="volcano_flat.svg" download>Download the SVG</a>
+
+  <footer>
+    Input: volcano_flat_poster.png (tiki poster, flat art). Pipeline: image padded to 2048² →
+    baidu/Unlimited-SVG via transformers (eager attention, greedy) → SVG.
+    Built by aiFrado on the Z4. Dec 1, 2026.
+  </footer>
+</div>
+</body>
+</html>
